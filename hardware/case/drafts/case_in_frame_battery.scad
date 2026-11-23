@@ -6,10 +6,11 @@
 //
 //   y
 //   ^  .----------------------------------------.
-//   |  |  slack |  battery (2000: 70 x 50)       |
-//   |  |========|================================|  <- strap
-//   |  |  lead  |                                |
-//   |  |========|================================|  <- strap
+//   |  |#########################################|  <- the frame's rails
+//   |  |# slack |  battery (2000: 70 x 50)      #|
+//   |  |#########################################|
+//   |  |# lead  |                               #|
+//   |  |#########################################|
 //   |  |  .---------------------------------------'  <- low rib, clear of
 //   |  |  |     [antenna]           |                   the antenna
 //   |  BAT      board              EXT
@@ -17,18 +18,29 @@
 //   |  '__________[FPC]_____________'
 //   +---------------------------------------------> x
 //
-// The board half is case A: the board tilts in under two eaves on the FPC
-// side and snaps down past two spring arms on the antenna side.
+// The board half is case A turned round: the board tilts in under two eaves
+// on the antenna side and snaps down past two spring arms on the FPC side,
+// where fingers can reach them; the battery's bay is on the antenna side.
+// (First print in the frame, 2026-11-23: with the arms by the battery they
+// were awkward to push.) The FPC-side arms run under the FPC, below the
+// board's top, so the cable passes over them; their hooks are clear of it.
 //
 // The battery bay is case F's, with the same inserts so both pouches end up
 // with their tops level:
 //   spacer_2000  a 1 mm plate under the 2000 mAh pouch, with a lip at its end
 //   filler_1000  a block filling the rest of the bay round the 1000 mAh
 //                pouch, but for a strip along the rib for the lead
-// Two straps across the bay hold the pouch (and the insert) down. Each
-// tilts in under an eave on the USB-end wall, and its far end snaps down
-// past a spring arm cut from the far wall. To take one out, push its arm
-// outward and lift the end.
+// A frame over the bay holds the pouch (and the insert) down: three rails
+// along the bay joined at both ends, its edges against the bay's walls so
+// it can't slide. It tilts in under an eave along the USB-end wall, and its
+// far end snaps down past two spring arms cut from the far wall. To take it
+// out, push both arms outward and lift the far end.
+//
+// The arms stand 1 mm back from the far wall's inner face, so the pouch
+// rests on the fixed wall beside them and can't push them open; the frame
+// reaches them with a tongue under each hook. (First print, 2026-11-22: two
+// loose straps slid off sideways, and the 1000 mAh pouch, 55 long rather
+// than the 52 drawn, pushed the arms out past their hooks.)
 //
 // The battery's lead (from a corner, 7 cm) leaves the pouch at its USB-side
 // end, coils in the slack pocket, crosses the rib's gap into the strip
@@ -38,12 +50,12 @@
 // The tallest parts are the board's BAT and EXT sockets (10.35 mm above the
 // floor); the arms and eaves stay under them, so it's as thick as case A.
 //
-// Print the base floor down, the inserts and the straps flat; no supports.
+// Print the base floor down, the inserts and the frame flat; no supports.
 // Every arm stands on the bed by its foot alone: a brim ear at its free end
 // keeps it from lifting. Tape the floor, but not under the arms.
 //
 //   openscad -o base.stl        -D 'part="base"'        case_in_frame_battery.scad
-//   openscad -o strap.stl       -D 'part="strap"'       case_in_frame_battery.scad   (print two)
+//   openscad -o frame.stl       -D 'part="frame"'       case_in_frame_battery.scad
 //   openscad -o spacer_2000.stl -D 'part="spacer_2000"' case_in_frame_battery.scad
 //   openscad -o filler_1000.stl -D 'part="filler_1000"' case_in_frame_battery.scad
 
@@ -67,13 +79,13 @@ cap_z = catch_z + hook_tip + hook_p;
 
 arm_t = 1.4;      // A's 1.2 lifted at the free end on the bed (case B, F)
 arm_slot = 1.0;
-// [fixed end, free end, hook from, hook to] along the antenna-side wall.
+// [fixed end, free end, hook from, hook to] along the FPC-side wall.
 arms = [
-    [23.5, 3.5, 3.5, 9.0],
-    [34.2, 54.7, 51.0, 54.7],   // runs under the antenna, the hook clear of BTN
+    [26.0, 3.5, 3.5, 10.0],     // the hook clear of USB
+    [30.0, 54.7, 48.5, 54.7],   // runs under the FPC; the hook clear of it
 ];
 eave_cover = 1.2;               // over the board's edge
-eaves = [[4, 14], [44.5, 54.5]];
+eaves = [[3.5, 9.5], [51.0, 54.7]];   // antenna side: clear of RST, the module and BTN
 
 // Under the board, clear of the pins: [x0, y0, x1, y1].
 pads = [
@@ -94,36 +106,42 @@ rib_h = 4.0;
 rib_x0 = 6.0;                              // the lead crosses before it
 bay = [[-gap, rib[1]], [82.0, rib[1] + 50 + 0.6]];
 bay_r = 1.0;                               // inside corners: tight, so the pouch reaches them
-bay_out = [bay[0] - [bay_wall, bay_wall], bay[1] + [bay_wall, bay_wall]];
+bay_out = [bay[0] - [bay_wall, bay_wall], bay[1] + [bay_wall + 1.0, bay_wall]];   // far wall: + arm_recess
 low_x1 = 46.0;     // the bay's board-side wall is only the low rib up to here (antenna, lead)
 
 // Pouches: [x0, y0, z0] in place, and size. Both against the far end and
 // the rib, lead corner at the USB end by the rib.
 p2000 = [[bay[1][0] - 0.3 - 70, rib[1] + 0.3, floor_t + 1.0], [70, 50, 5]];
-p1000 = [[bay[1][0] - 0.3 - 52, rib[1] + 0.3, floor_t], [52, 34, 6]];
+p1000 = [[bay[1][0] - 0.3 - 55, rib[1] + 0.3, floor_t], [55, 34.2, 6]];   // measured
 bat_top = floor_t + 6.0;                    // both pouches' tops
 spacer_lip = p2000[0][0] - 1.0;             // the lip's USB-side face
 lead_gap = 6.0;                             // in the 2000's lip, along the rib
 lead_strip = 12.0;                          // the 1000's filler: left free along the rib
 pocket_extra = 1.0;                         // the 1000's pocket: 0.3 was too tight (F)
 
-// --- The straps ---
+// --- The frame ---
 
-strap_w = 8.0;
-strap_t = 1.2;
-strap_z = bat_top + 0.2;                    // underside: just clear of the pouch
+strap_t = 1.0;                              // the ribs on top keep it stiff
+strap_z = bat_top + 0.4;                    // underside: clear of a pouch up to 6.4 thick (0.2 over
+                                            // 1.2 rails pressed the 1000 mAh pouch, 2026-11-23); its top stays put
 strap_end = 0.2;                            // short of each end wall
-straps = [55, 77];                          // centres along y: both over either pouch
-strap_rib = [1.6, 1.4];                     // a stiffening rib on top: width, height
+frame_side = 0.3;                           // short of the side walls
+rail_w = 6.0;
+mid_rail = 70;                              // centre of the middle rail: over both pouches' middles
+end_w = 6.0;                                // the end rails, along y
+strap_rib = [1.6, 1.4];                     // a stiffening rib on each rail's top: width, height
+rib_clear = 7.0;                            // the ribs stop short of each end, clear of the eave and hooks
 
-bay_h = strap_z + strap_t;                  // the bay's walls: up to the straps' top
+bay_h = strap_z + strap_t;                  // the bay's walls: up to the frame's top
 s_catch = bay_h + 0.15;
 s_cap = s_catch + hook_tip + hook_p;
 
 // Arms in the far wall: [fixed end, free end, hook from, hook to] along y.
 s_arms = [[70, 51.5, 51.5, 58.5], [95, 73.5, 73.5, 80.5]];
-// Eaves on the USB-end wall, over each strap's end.
-s_eaves = [for (c = straps) [c - strap_w / 2 + 0.5, c + strap_w / 2 - 0.5]];
+arm_recess = 1.0;                           // the arms' inner face behind the far wall's
+s_xi = bay[1][0] + arm_recess;
+// One eave along the USB-end wall.
+s_eaves = [[bay[0][1] + 1.5, bay[1][1] - 1.5]];
 
 // --- Helpers ---
 
@@ -133,6 +151,15 @@ module bay2d(grow = 0) { rr2d(bay[0] - [grow, grow], bay[1] + [grow, grow], max(
 // A 2D profile (x -> X, y -> Z) swept along Y from y0 to y1.
 module along_y(y0, y1) {
     translate([0, y1, 0]) rotate([90, 0, 0]) linear_extrude(y1 - y0) children();
+}
+
+// Turns the board's tray round end for end (FPC side <-> antenna side).
+module flip_y() { translate([0, board[1], 0]) mirror([0, 1, 0]) children(); }
+
+// Where the FPC-side arms swing out, past the tray's outside: a plate
+// round case H must leave this open.
+module arm_room2d() {
+    for (a = arms) translate([min(a[0], a[1]) - arm_slot, y_bot - wall - 1.5]) square([abs(a[1] - a[0]) + 2 * arm_slot, 1.5 + wall + 0.01]);
 }
 
 module outline2d() {
@@ -165,8 +192,9 @@ module base() {
         // USB: room for the cable's overmold.
         translate([-tray_out - 1, usb_center_y - usb_plug[0] / 2, z_top + usb_center_z - usb_plug[1] / 2])
             cube([wall + 2, usb_plug[0], 10]);
-        // Free each arm from the wall and the floor.
-        for (a = arms) {
+        // Free each arm from the wall and the floor (on the FPC side: the
+        // antenna side's cuts, turned round).
+        flip_y() for (a = arms) {
             lo = min(a[0], a[1]);
             hi = max(a[0], a[1]);
             x0 = a[1] < a[0] ? lo - arm_slot : lo;
@@ -179,12 +207,12 @@ module base() {
             hi = max(a[0], a[1]);
             y0 = a[1] < a[0] ? lo - arm_slot : lo;
             y1 = a[1] < a[0] ? hi : hi + arm_slot;
-            translate([bay[1][0] - arm_slot, y0, -1]) cube([arm_slot + bay_wall + 1, y1 - y0, 20]);
-            translate([bay[1][0] - arm_slot / 2, a[0], -1]) cylinder(d = arm_slot, h = floor_t + 1.01, $fn = 24);
+            translate([bay[1][0] - arm_slot, y0, -1]) cube([arm_slot + bay_out[1][0] - bay[1][0] + 1, y1 - y0, 20]);
+            translate([s_xi - arm_slot / 2, a[0], -1]) cylinder(d = arm_slot, h = floor_t + 1.01, $fn = 24);
         }
     }
-    for (a = arms) arm(a);
-    for (e = eaves) eave(e[0], e[1]);
+    flip_y() for (a = arms) arm(a);
+    flip_y() for (e = eaves) eave(e[0], e[1]);
     for (a = s_arms) strap_arm(a);
     for (e = s_eaves) strap_eave(e[0], e[1]);
 }
@@ -216,7 +244,7 @@ module eave(x0, x1) {
 module strap_arm(a) {
     lo = min(a[0], a[1]);
     hi = max(a[0], a[1]);
-    xi = bay[1][0];
+    xi = s_xi;
     color("#e8913a") {
         translate([xi, lo, 0]) cube([arm_t, hi - lo, bay_h]);
         along_y(a[2], a[3]) polygon([
@@ -237,14 +265,21 @@ module strap_eave(y0, y1) {
     ]);
 }
 
-// In place, centred on y = c.
-module strap(c) {
+// In place: three rails along the bay, joined by a rail at each end, and a
+// tongue at the far end under each arm's hook.
+module frame() {
     x0 = bay[0][0] + strap_end;
     x1 = bay[1][0] - strap_end;
-    color("#8d6e63") translate([0, c, strap_z]) {
-        translate([x0, -strap_w / 2, 0]) cube([x1 - x0, strap_w, strap_t]);
-        // Clear of the eave and the hook, and of the eave as the strap tilts in.
-        translate([x0 + 5, -strap_rib[0] / 2, strap_t - 0.01]) cube([x1 - x0 - 10, strap_rib[0], strap_rib[1] + 0.01]);
+    y0 = bay[0][1] + frame_side;
+    y1 = bay[1][1] - frame_side;
+    rails = [y0 + rail_w / 2, mid_rail, y1 - rail_w / 2];
+    color("#8d6e63") translate([0, 0, strap_z]) {
+        linear_extrude(strap_t) difference() {
+            rr2d([x0, y0], [x1, y1], max(bay_r - frame_side, 0.5));
+            for (i = [0, 1]) translate([x0 + end_w, rails[i] + rail_w / 2]) square([x1 - x0 - 2 * end_w, rails[i + 1] - rails[i] - rail_w]);
+        }
+        for (a = s_arms) translate([x1 - 0.01, a[2] + 0.3, 0]) cube([s_xi - 0.2 - x1 + 0.01, a[3] - a[2] - 0.6, strap_t]);
+        for (c = rails) translate([x0 + rib_clear, c - strap_rib[0] / 2, strap_t - 0.01]) cube([x1 - x0 - 2 * rib_clear, strap_rib[0], strap_rib[1] + 0.01]);
     }
 }
 
@@ -286,15 +321,21 @@ module pouch(which) {
     color("#d4e157") translate(p[0]) rounded_box(p[1], 1.5);
 }
 
+// For frame_13x18.scad, which uses this file.
+module h_outline2d() { outline2d(); }
+module h_arm_room2d() { arm_room2d(); }
+module h_base() { base(); }
+function h_z_top() = z_top;
+
 size = bay_out[1] - [min(bay_out[0][0], -tray_out), -tray_out];
-echo(str("case H: ", size[0], " x ", size[1], " x ", max(s_cap, cap_z), " mm (sockets 10.35); strap ",
+echo(str("case H: ", size[0], " x ", size[1], " x ", max(s_cap, cap_z), " mm (sockets 10.35); frame ",
          strap_z, "-", bay_h + strap_rib[1], " over the pouch's ", bat_top));
 
-part = "assembly";  // "base", "strap", "spacer_2000", "filler_1000" (laid out for printing), "assembly", "exploded", "none"
+part = "assembly";  // "base", "frame", "spacer_2000", "filler_1000" (laid out for printing), "assembly", "exploded", "none"
 battery = "2000";
 obj = "";
 if (part == "base") base();
-else if (part == "strap") translate([0, 0, -strap_z]) strap(0);
+else if (part == "frame") translate([0, 0, -strap_z]) frame();
 else if (part == "spacer_2000") translate([0, 0, -floor_t]) spacer_2000();
 else if (part == "filler_1000") translate([0, 0, -floor_t]) filler_1000();
 else if (part == "assembly" || part == "exploded") {
@@ -303,5 +344,5 @@ else if (part == "assembly" || part == "exploded") {
     translate([0, 0, z_top + (e ? 15 : 0)]) board_model(obj);
     translate([0, 0, e ? 8 : 0]) { if (battery == "2000") spacer_2000(); else filler_1000(); }
     translate([0, 0, e ? 14 : 0]) pouch(battery);
-    for (c = straps) translate([0, 0, e ? 22 : 0]) strap(c);
+    translate([0, 0, e ? 22 : 0]) frame();
 }

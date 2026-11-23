@@ -88,6 +88,7 @@ Measured with a PPK2 (checked against a multimeter) in deep sleep with the `V33_
 3D-printable cases, as OpenSCAD sources and STLs, are in [`case/`](case/):
 
 *   [`full_closed/`](case/full_closed/): one closed box for the board, the battery (1000 or 2000 mAh) and the lit button, taped to the back of the photo frame. Print `base` and `lid`, and `spacer_2000` or `filler_1000` for the battery you use; `case_flat.scad`'s header says how it goes together.
+*   [`frame_13x18/`](case/frame_13x18/): an insert for an IKEA RÖDALM 13 × 18 frame, with the board and the battery inside the frame; printed pins hold it together, no screws or glue. Its README has a step-by-step assembly guide, in Traditional Chinese and English.
 *   [`drafts/`](case/drafts/): the other cases tried on the way there, see its README.
 
 ## License
