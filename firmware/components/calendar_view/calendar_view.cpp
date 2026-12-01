@@ -121,8 +121,7 @@ std::string clockText(int64_t unix, int32_t utcOffset) {
 }
 
 // "10/5"
-std::string dateText(int64_t unix, int32_t utcOffset) {
-    const ics::Date date = localDate(unix, utcOffset);
+std::string dateText(ics::Date date) {
     char text[16];
     std::snprintf(text, sizeof(text), "%d/%d", date.month, date.day);
     return text;
@@ -277,12 +276,16 @@ void drawLabelWeather(Canvas& canvas, const weather::Forecast& forecast, int lef
 // `maxWidth`: "10/5 : 牙醫回診"; with `showTimes`, the date, the start over
 // the end (or ALL over DAY), and the title, in columns of their own so
 // the titles line up.
-void drawEventRows(Canvas& canvas, int32_t utcOffset, std::span<const ics::Occurrence> events, int x, int top,
-                   int maxWidth, bool showTimes, Color ink) {
+// A column of events, one per row from the row at `top`, each cut to
+// `maxWidth`: "10/5 : 牙醫回診"; with `showTimes`, the date, the start over
+// the end (ALL over DAY, or the first day over the last), and the title, in
+// columns of their own so the titles line up.
+void drawEventRows(Canvas& canvas, int64_t now, int32_t utcOffset, std::span<const ics::Occurrence> events, int x,
+                   int top, int maxWidth, bool showTimes, Color ink) {
     const Font& font = kNotoSansTcBold26;
     if (!showTimes) {
         for (size_t i = 0; i < events.size(); i++) {
-            std::string line = dateText(events[i].start, utcOffset) + " : " + title(events[i]);
+            std::string line = eventDates(events[i], now, utcOffset, false).date + " : " + title(events[i]);
             drawOnBaseline(canvas, x, top + static_cast<int>(i) * kRowPitch + kEventBaseline,
                            ellipsize(line, font, maxWidth), font, ink);
         }
@@ -291,20 +294,26 @@ void drawEventRows(Canvas& canvas, int32_t utcOffset, std::span<const ics::Occur
     const Font& small = kNotoSansTcBold16;
     int dateWidth = 0;
     for (const ics::Occurrence& event : events) {
-        dateWidth = std::max(dateWidth, measureText(dateText(event.start, utcOffset), font));
+        dateWidth = std::max(dateWidth, measureText(eventDates(event, now, utcOffset, true).date, font));
     }
     const int timesX = x + dateWidth + kTimesGap;
     const int timesWidth = measureText("00:00", small);
     const int titleX = timesX + timesWidth + kTimesGap;
+    auto stacked = [&](int rowTop, std::string_view upper, std::string_view lower) {
+        for (auto [word, baseline] : {std::pair{upper, kStartBaseline}, std::pair{lower, kEndBaseline}}) {
+            drawOnBaseline(canvas, timesX + (timesWidth - measureText(word, small)) / 2, rowTop + baseline, word,
+                           small, ink);
+        }
+    };
     for (size_t i = 0; i < events.size(); i++) {
         const ics::Occurrence& event = events[i];
         const int rowTop = top + static_cast<int>(i) * kRowPitch;
-        drawOnBaseline(canvas, x, rowTop + kEventBaseline, dateText(event.start, utcOffset), font, ink);
-        if (event.allDay) {
-            for (auto [word, baseline] : {std::pair{"ALL", kStartBaseline}, std::pair{"DAY", kEndBaseline}}) {
-                drawOnBaseline(canvas, timesX + (timesWidth - measureText(word, small)) / 2, rowTop + baseline, word,
-                               small, ink);
-            }
+        const EventDates dates = eventDates(event, now, utcOffset, true);
+        drawOnBaseline(canvas, x, rowTop + kEventBaseline, dates.date, font, ink);
+        if (!dates.from.empty()) {
+            stacked(rowTop, dates.from, dates.until);
+        } else if (event.allDay) {
+            stacked(rowTop, "ALL", "DAY");
         } else {
             drawOnBaseline(canvas, timesX, rowTop + kStartBaseline, clockText(event.start, utcOffset), small, ink);
             if (event.end > event.start) {
@@ -316,8 +325,8 @@ void drawEventRows(Canvas& canvas, int32_t utcOffset, std::span<const ics::Occur
     }
 }
 
-void drawEventBox(Canvas& canvas, int32_t utcOffset, std::span<const ics::Occurrence> events, bool showTimes,
-                  Color ink) {
+void drawEventBox(Canvas& canvas, int64_t now, int32_t utcOffset, std::span<const ics::Occurrence> events,
+                  bool showTimes, Color ink) {
     canvas.roundedRect(kBoxX, kBoxY, kBoxWidth, kBoxHeight, kBoxRadius, 2, ink);
     canvas.fillRect(kColumnDividerX, kBoxY, 2, kBoxHeight, ink);
     for (int column = 0; column < 2; column++) {
@@ -331,7 +340,7 @@ void drawEventBox(Canvas& canvas, int32_t utcOffset, std::span<const ics::Occurr
         return;
     }
     for (size_t column = 0; column < 2 && column * kRowsPerColumn < events.size(); column++) {
-        drawEventRows(canvas, utcOffset, events.subspan(column * kRowsPerColumn).first(
+        drawEventRows(canvas, now, utcOffset, events.subspan(column * kRowsPerColumn).first(
                                              std::min<size_t>(kRowsPerColumn, events.size() - column * kRowsPerColumn)),
                       kColumnTextX[column], kFirstRowY, kMaxTextWidth, showTimes, ink);
     }
@@ -362,6 +371,29 @@ Colors colorsFor(Theme theme) {
 
 }  // namespace
 
+EventDates eventDates(const ics::Occurrence& event, int64_t now, int32_t utcOffset, bool showTimes) {
+    const int64_t firstDay = floorDiv(event.start + utcOffset, 86400);
+    // DTEND is exclusive: an all-day event's is the day after its last.
+    const int64_t lastDay = floorDiv(std::max(event.start, event.end - 1) + utcOffset, 86400);
+    const int64_t today = floorDiv(now + utcOffset, 86400);
+    const ics::Date first = ics::civilFromDays(firstDay);
+    if (lastDay <= firstDay || (!event.allDay && event.end - event.start < 86400)) {
+        return {.date = dateText(first)};
+    }
+    const ics::Date last = ics::civilFromDays(lastDay);
+    const bool begun = firstDay < today;
+    if (showTimes) {
+        return {.date = dateText(begun ? ics::civilFromDays(today) : first),
+                .from = dateText(first),
+                .until = dateText(last)};
+    }
+    if (begun) {
+        return {.date = "~" + dateText(last)};
+    }
+    const bool sameMonth = last.year == first.year && last.month == first.month;
+    return {.date = dateText(first) + "~" + (sameMonth ? std::to_string(last.day) : dateText(last))};
+}
+
 void render(Canvas& canvas, int64_t now, int32_t utcOffset, std::span<const ics::Occurrence> events,
             const std::optional<weather::Forecast>& forecast, Status status, Theme theme, bool showTimes) {
     const auto [background, ink] = colorsFor(theme);
@@ -371,7 +403,7 @@ void render(Canvas& canvas, int64_t now, int32_t utcOffset, std::span<const ics:
         drawWeather(canvas, *forecast, ink);
     }
     drawStatus(canvas, status, ink);
-    drawEventBox(canvas, utcOffset, events, showTimes, ink);
+    drawEventBox(canvas, now, utcOffset, events, showTimes, ink);
 }
 
 void renderPrivate(Canvas& canvas, std::optional<int64_t> now, int32_t utcOffset,
@@ -453,7 +485,7 @@ void renderPortrait(Canvas& canvas, int64_t now, int32_t utcOffset, std::span<co
                        kNotoSansTcBold26, ink);
         return;
     }
-    drawEventRows(canvas, utcOffset, events.first(std::min<size_t>(portrait::kRows, events.size())), portrait::kTextX,
+    drawEventRows(canvas, now, utcOffset, events.first(std::min<size_t>(portrait::kRows, events.size())), portrait::kTextX,
                   portrait::kFirstRowY, portrait::kMaxTextWidth, showTimes, ink);
 }
 

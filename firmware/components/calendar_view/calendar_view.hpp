@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "canvas.hpp"
@@ -56,6 +57,18 @@ void renderPrivate(Canvas& canvas, std::optional<int64_t> now, int32_t utcOffset
 // portrait photo makes a portrait overlay (GrayOverlay::portrait).
 GrayOverlay photoOverlay(const GrayBitmap& photo, const std::optional<weather::Forecast>& forecast,
                          Status status = {}, std::string_view cornerQr = {});
+
+// How an event's row writes its days. A one-day event, or one that only
+// runs past midnight (22:00 to 02:00), has just `date`: "10/5". One that
+// spans days has `date` "10/13~15" ("10/30~11/2" across months) until its
+// first day and "~10/15" once it has begun. With the times shown, `date` is
+// its first day (today's, once it has begun), and `from` over `until`
+// ("10/13" over "10/15") take the place of its hours.
+struct EventDates {
+    std::string date;
+    std::string from = {}, until = {};  // empty unless the times are shown and it spans days
+};
+EventDates eventDates(const ics::Occurrence& event, int64_t now, int32_t utcOffset, bool showTimes);
 
 // The battery is too low to keep going: a big empty battery and "請充電",
 // left on the panel while the device sleeps until it's charged. Always dark.

@@ -23,7 +23,7 @@ COMPONENT_C_SRCS := $(foreach c,$(HOST_COMPONENTS),$(wildcard $(COMPONENTS)/$(c)
 COMPONENT_OBJS := $(patsubst $(COMPONENTS)/%.cpp,build/obj/%.o,$(COMPONENT_SRCS)) \
                   $(patsubst $(COMPONENTS)/%.c,build/obj/%.o,$(COMPONENT_C_SRCS))
 
-TESTS := test_ics_line_reader test_ics_events test_canvas test_refresh_schedule test_json test_weather test_setup_page test_captive_dns test_ota_manifest test_photo_format test_station_watch test_lan_access test_photo_rotation test_wake_log test_run_policy
+TESTS := test_ics_line_reader test_ics_events test_canvas test_calendar_view test_refresh_schedule test_json test_weather test_setup_page test_captive_dns test_ota_manifest test_photo_format test_station_watch test_lan_access test_photo_rotation test_wake_log test_run_policy
 
 .PHONY: test preview dither-check clean
 # Keep the per-component objects between runs (make deletes pattern-rule
