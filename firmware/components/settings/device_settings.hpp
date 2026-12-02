@@ -18,13 +18,13 @@ struct Settings {
     std::string weatherLocation;                     // e.g. "新竹縣"
 
     // The panel scanned the other way round (EpdConfig::upsideDown): the
-    // way Glance is put together, so the default -- the shipping screen,
-    // drawn with nothing set, comes out the right way up. The setup page's
-    // 上下顛倒 turns it off for a frame that holds it the other way.
-    bool panelFlipped = true;
+    // setup page's 上下顛倒. Off by default, the way the printed frame
+    // insert (hardware/case/frame_13x18) holds the panel, so the shipping
+    // screen, drawn with nothing set, comes out the right way up.
+    bool panelFlipped = false;
 
     // The device stands upright (portrait, turned a quarter clockwise; with
-    // panelFlipped off, counterclockwise) rather than on its side. The
+    // panelFlipped, counterclockwise) rather than on its side. The
     // calendar and the photos are laid out for it; privacy mode shows only
     // the photos of that shape.
     bool portrait = false;

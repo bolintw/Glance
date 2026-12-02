@@ -255,7 +255,7 @@ std::optional<int> parseRefreshTime(const std::string& value) {
 
 void applyDisplay(const std::vector<Field>& fields, Settings& s, std::vector<std::string>& errors) {
     using CornerQr = Settings::CornerQr;
-    s.panelFlipped = find(fields, "upside_down") == nullptr;  // a checkbox: sent only when checked
+    s.panelFlipped = find(fields, "upside_down") != nullptr;  // a checkbox: sent only when checked
     s.builtInPhotos = find(fields, "builtin_photos") != nullptr;
     s.autoUpdate = find(fields, "auto_update") != nullptr;
     s.eventTimes = find(fields, "event_times") != nullptr;
@@ -776,8 +776,7 @@ void displayView(Html& html, const Settings& s) {
     segmented(html, "orientation", {{"landscape", "橫放"}, {"portrait", "直立"}}, s.portrait ? "portrait" : "landscape",
               "in-row");
     html += "</div>\n";
-    // 上下顛倒 is against the way Glance is put together (Settings::panelFlipped).
-    toggle(html, "upside_down", "上下顛倒", "裝置倒過來擺的時候打開；直立時打開是逆時針轉 90 度", !s.panelFlipped);
+    toggle(html, "upside_down", "上下顛倒", "裝置倒過來擺的時候打開；直立時打開是逆時針轉 90 度", s.panelFlipped);
     html += "<div class=\"f\"><span class=\"lb\">月曆顏色<small>只影響月曆，隱私模式的照片不變</small></span>";
     segmented(html, "theme", {{"dark", "深色"}, {"light", "淺色"}},
               s.theme == Settings::Theme::light ? "light" : "dark", "in-row");

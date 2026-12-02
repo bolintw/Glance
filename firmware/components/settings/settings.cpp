@@ -287,7 +287,7 @@ Settings load() {
     }
     s.cwaApiKey = nvs.read(kCwaApiKeyKey, CONFIG_GLANCE_CWA_API_KEY);
     s.weatherLocation = nvs.read(kWeatherLocationKey, CONFIG_GLANCE_WEATHER_LOCATION);
-    s.panelFlipped = nvs.readU8(kPanelFlippedKey, 1) != 0;
+    s.panelFlipped = nvs.readU8(kPanelFlippedKey, 0) != 0;
     s.theme = nvs.readU8(kThemeKey, 0) == 1 ? Settings::Theme::light : Settings::Theme::dark;
     s.portrait = nvs.readU8(kPortraitKey, 0) != 0;
     s.builtInPhotos = nvs.readU8(kBuiltInPhotosKey, 0) != 0;
@@ -454,7 +454,7 @@ esp_err_t saveCalendarFailures(const CalendarFailures& failures) {
     return err == ESP_OK ? nvs.commit() : err;
 }
 
-bool loadPanelFlipped() { return Nvs(NVS_READONLY).readU8(kPanelFlippedKey, 1) != 0; }
+bool loadPanelFlipped() { return Nvs(NVS_READONLY).readU8(kPanelFlippedKey, 0) != 0; }
 
 bool loadPrivacyMode() { return Nvs(NVS_READONLY).readU8(kPrivacyModeKey, 0) != 0; }
 
