@@ -45,7 +45,7 @@ html:not(.js) .jsonly{display:none!important}
 .row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--line);text-decoration:none;color:var(--fg);min-height:54px}
 .row:first-child{border-top:0}.row:active{background:var(--acc-soft)}
 .ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none;color:#fff}.ico svg{width:18px;height:18px}
-.row .lb{flex:1;min-width:0}
+.row .lb{flex:1;min-width:0}.row .lb small{display:block;color:var(--mut);font-size:12.5px;font-weight:400}
 .row .val{color:var(--mut);font-size:14px;display:flex;align-items:center;gap:6px;min-width:0;max-width:55%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wd,.ch{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}.wd{background:var(--warn)}.ch{background:var(--acc)}
 .chev{width:16px;height:16px;color:var(--mut);flex:none}

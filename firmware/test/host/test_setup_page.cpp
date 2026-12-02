@@ -454,6 +454,47 @@ void testWifiStepPage() {
     CHECK(contains(setup_page::renderDenied(), "QR code"));
 }
 
+// The access point's 其他設定: the screen settings, the wake log and
+// erasing, for a device away from its network.
+void testAccessPointScreenSettings() {
+    std::vector<setup_page::Network> nearby = {{"Home", -50, false}};
+    const std::string link = std::string("href=\"") + setup_page::kScreenSettingsPath + "\"";
+    CHECK(contains(setup_page::renderWifiForm(configured(), nearby, {}), link));
+    CHECK(!contains(setup_page::renderWifiForm(Settings{}, nearby, {}), link));  // a first setup: WiFi first
+
+    std::string page = setup_page::renderScreenForm(configured(), {});
+    CHECK(contains(page, "name=\"screen\"") && contains(page, "name=\"upside_down\"") &&
+          contains(page, "name=\"orientation\"") && contains(page, "name=\"theme\"") &&
+          contains(page, "name=\"event_times\"") && contains(page, "name=\"refresh_1\"") &&
+          contains(page, "name=\"refresh_2\""));
+    CHECK(contains(page, "/log.csv") && contains(page, "清除所有資料"));
+    // Nothing that needs the internet, nor the photos.
+    CHECK(!contains(page, "name=\"ics1\"") && !contains(page, "cwa_key") && !contains(page, "photos.js") &&
+          !contains(page, "name=\"auto_update\""));
+    CHECK(!contains(page, "secret-wifi-pass") && !contains(page, "CWA-SECRET-KEY"));
+
+    // Saving it changes those alone: switches it doesn't show stay as they are.
+    Settings before = configured();
+    before.autoUpdate = true;
+    before.builtInPhotos = true;
+    bool screen = false;
+    auto saved = setup_page::applyAccessPointForm(
+        before, "screen=1&orientation=portrait&upside_down=on&theme=light&refresh_1=480&refresh_2=1260&ics1=", &screen);
+    CHECK(screen && saved.errors.empty());
+    CHECK(saved.settings.portrait && saved.settings.panelFlipped && saved.settings.theme == Settings::Theme::light);
+    CHECK(saved.settings.refreshMinutes == 480 && saved.settings.secondRefreshMinutes == 1260);
+    CHECK(!saved.settings.eventTimes);  // shown, unchecked: off
+    CHECK(saved.settings.autoUpdate && saved.settings.builtInPhotos);
+    CHECK(saved.settings.icsUrls == before.icsUrls && saved.settings.wifiSsid == before.wifiSsid);
+    CHECK(hasError(setup_page::applyScreenForm(before, "screen=1&refresh_1=480&refresh_2=540"), "3 小時"));
+    CHECK(contains(setup_page::renderScreenForm(before, std::vector<std::string>{"壞掉"}), "壞掉"));
+
+    // The WiFi form is still the WiFi form.
+    auto wifiOnly = setup_page::applyAccessPointForm(configured(), "ssid=Office&ics1=https%3A%2F%2Fevil.example%2F", &screen);
+    CHECK(!screen && wifiOnly.settings.wifiSsid == "Office");
+    CHECK(wifiOnly.settings.icsUrls[0] == configured().icsUrls[0]);
+}
+
 // Streamed pages (what the device sends, a few KB at a time) are the same
 // as whole ones, and no piece but the long constant ones is big.
 void testStreamedPages() {
@@ -504,6 +545,7 @@ int main() {
     testPhotosPage();
     testAutoUpdate();
     testWifiStepPage();
+    testAccessPointScreenSettings();
     testStreamedPages();
     if (failures) {
         std::printf("%d failure(s)\n", failures);

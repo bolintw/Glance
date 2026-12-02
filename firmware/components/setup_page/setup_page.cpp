@@ -253,11 +253,10 @@ std::optional<int> parseRefreshTime(const std::string& value) {
 }
 
 
-void applyDisplay(const std::vector<Field>& fields, Settings& s, std::vector<std::string>& errors) {
-    using CornerQr = Settings::CornerQr;
+// The screen's settings (displayCard, scheduleCard): on both the
+// home-network form and the access point's screen settings.
+void applyScreen(const std::vector<Field>& fields, Settings& s, std::vector<std::string>& errors) {
     s.panelFlipped = find(fields, "upside_down") != nullptr;  // a checkbox: sent only when checked
-    s.builtInPhotos = find(fields, "builtin_photos") != nullptr;
-    s.autoUpdate = find(fields, "auto_update") != nullptr;
     s.eventTimes = find(fields, "event_times") != nullptr;
     if (const std::string* orientation = find(fields, "orientation")) {
         s.portrait = *orientation == "portrait";
@@ -265,6 +264,28 @@ void applyDisplay(const std::vector<Field>& fields, Settings& s, std::vector<std
     if (const std::string* theme = find(fields, "theme")) {
         s.theme = *theme == "light" ? Settings::Theme::light : Settings::Theme::dark;
     }
+    for (auto [name, target] : {std::pair{"refresh_1", &s.refreshMinutes}, std::pair{"refresh_2", &s.secondRefreshMinutes}}) {
+        if (const std::string* value = find(fields, name)) {
+            auto minutes = parseRefreshTime(*value);
+            if (!minutes || (target == &s.refreshMinutes && *minutes == Settings::kNoRefresh)) {
+                errors.push_back("更新時間不在選項中");
+            } else {
+                *target = *minutes;
+            }
+        }
+    }
+    if (s.secondRefreshMinutes != Settings::kNoRefresh) {
+        int gap = std::abs(s.secondRefreshMinutes - s.refreshMinutes);
+        if (std::min(gap, 24 * 60 - gap) < Settings::kMinRefreshGapMinutes) {
+            errors.push_back("兩次更新要相隔至少 3 小時");
+        }
+    }
+}
+
+void applyDisplay(const std::vector<Field>& fields, Settings& s, std::vector<std::string>& errors) {
+    using CornerQr = Settings::CornerQr;
+    s.builtInPhotos = find(fields, "builtin_photos") != nullptr;  // a checkbox: sent only when checked
+    s.autoUpdate = find(fields, "auto_update") != nullptr;
     if (const std::string* guest = find(fields, "guest_wifi")) {
         s.cornerQr = *guest == "own"     ? CornerQr::own
                      : *guest == "other" ? CornerQr::other
@@ -296,23 +317,7 @@ void applyDisplay(const std::vector<Field>& fields, Settings& s, std::vector<std
     } else if (s.cornerQr == CornerQr::text && s.cornerText.empty()) {
         errors.push_back("請填寫要放進 QR code 的網址或文字");
     }
-
-    for (auto [name, target] : {std::pair{"refresh_1", &s.refreshMinutes}, std::pair{"refresh_2", &s.secondRefreshMinutes}}) {
-        if (const std::string* value = find(fields, name)) {
-            auto minutes = parseRefreshTime(*value);
-            if (!minutes || (target == &s.refreshMinutes && *minutes == Settings::kNoRefresh)) {
-                errors.push_back("更新時間不在選項中");
-            } else {
-                *target = *minutes;
-            }
-        }
-    }
-    if (s.secondRefreshMinutes != Settings::kNoRefresh) {
-        int gap = std::abs(s.secondRefreshMinutes - s.refreshMinutes);
-        if (std::min(gap, 24 * 60 - gap) < Settings::kMinRefreshGapMinutes) {
-            errors.push_back("兩次更新要相隔至少 3 小時");
-        }
-    }
+    applyScreen(fields, s, errors);
 }
 
 
@@ -770,8 +775,9 @@ void privacyView(Html& html, const Settings& s, const DeviceStatus* status) {
             "\"></div>\n</div>\n</section>\n";
 }
 
-void displayView(Html& html, const Settings& s) {
-    viewStart(html, "display", "畫面");
+// The screen's cards: on the home-network form's 畫面 and 更新時間 views,
+// and together on the access point's screen settings.
+void displayCard(Html& html, const Settings& s) {
     html += "<div class=\"card\"><div class=\"f\"><span class=\"lb\">擺放方向<small>直立是橫放的裝置順時針轉 90 度</small></span>";
     segmented(html, "orientation", {{"landscape", "橫放"}, {"portrait", "直立"}}, s.portrait ? "portrait" : "landscape",
               "in-row");
@@ -782,16 +788,27 @@ void displayView(Html& html, const Settings& s) {
               s.theme == Settings::Theme::light ? "light" : "dark", "in-row");
     html += "</div>\n";
     toggle(html, "event_times", "顯示行程時間", "在日期和標題中間加上開始和結束時間，整天的行程標示 ALL DAY", s.eventTimes);
-    html += "</div>\n</section>\n";
+    html += "</div>\n";
 }
 
-void scheduleView(Html& html, const Settings& s) {
-    viewStart(html, "schedule", "更新時間");
+void scheduleCard(Html& html, const Settings& s) {
     html += "<div class=\"card\"><div class=\"f\"><label class=\"lb\" for=\"refresh_1\">每天更新畫面</label>";
     timeSelect(html, "refresh_1", s.refreshMinutes, nullptr);
     html += "</div>\n<div class=\"f\"><label class=\"lb\" for=\"refresh_2\">第二次更新<small>耗電多約兩成，兩次要相隔至少 3 小時</small></label>";
     timeSelect(html, "refresh_2", s.secondRefreshMinutes, "不更新");
-    html += "</div>\n</div>\n<p class=\"intro\">每次更新畫面會閃幾秒。中午以前更新顯示今天白天的天氣，中午以後顯示明天白天的。</p>\n</section>\n";
+    html += "</div>\n</div>\n<p class=\"intro\">每次更新畫面會閃幾秒。中午以前更新顯示今天白天的天氣，中午以後顯示明天白天的。</p>\n";
+}
+
+void displayView(Html& html, const Settings& s) {
+    viewStart(html, "display", "畫面");
+    displayCard(html, s);
+    html += "</section>\n";
+}
+
+void scheduleView(Html& html, const Settings& s) {
+    viewStart(html, "schedule", "更新時間");
+    scheduleCard(html, s);
+    html += "</section>\n";
 }
 
 void wifiView(Html& html, const Settings& s, std::span<const Network> nearby) {
@@ -816,6 +833,20 @@ void buttonTips(Html& html) {
             "<small>清除所有資料，送人或從頭來過時用。看得到燈的話，它會快閃。</small></span></div>\n</div>\n";
 }
 
+// The wake log to download, and erasing everything: in 進階, and on the
+// access point's other settings.
+void dataCard(Html& html) {
+    html += "<div class=\"card\"><h2><span>資料</span></h2>"
+            "<div class=\"f\"><span class=\"lb\">電池紀錄<small>每次醒來的電池電壓、電量、醒著多久、連 WiFi 花多久，用來推算續航（CSV）"
+            "</small></span><a class=\"btn\" href=\"/log.csv\">下載</a></div>\n"
+            "<div class=\"f col\"><div class=\"hd\"><span class=\"lb\">清除所有資料<small>WiFi、行事曆、照片和紀錄都會刪除，"
+            "裝置回到送人前的狀態</small></span>";
+    resetLink(html, "btn dan");
+    html += "</div><p class=\"help\">";
+    html += kResetHelp;
+    html += "</p></div>\n</div>\n";
+}
+
 void advancedView(Html& html, const Settings& s, const DeviceStatus* status) {
     viewStart(html, "advanced", "進階");
     html += "<div class=\"card\"><h2><span>韌體更新</span></h2>\n";
@@ -833,15 +864,8 @@ void advancedView(Html& html, const Settings& s, const DeviceStatus* status) {
     }
     html += "</div>\n";
     buttonTips(html);
-    html += "<div class=\"card\"><h2><span>資料</span></h2>"
-            "<div class=\"f\"><span class=\"lb\">電池紀錄<small>每次醒來的電池電壓、電量、醒著多久、連 WiFi 花多久，用來推算續航（CSV）"
-            "</small></span><a class=\"btn\" href=\"/log.csv\">下載</a></div>\n"
-            "<div class=\"f col\"><div class=\"hd\"><span class=\"lb\">清除所有資料<small>WiFi、行事曆、照片和紀錄都會刪除，"
-            "裝置回到送人前的狀態</small></span>";
-    resetLink(html, "btn dan");
-    html += "</div><p class=\"help\">";
-    html += kResetHelp;
-    html += "</p></div>\n</div>\n</section>\n";
+    dataCard(html);
+    html += "</section>\n";
 }
 }  // namespace
 
@@ -856,10 +880,20 @@ void renderWifiForm(Html& html, const Settings& current, std::span<const Network
     if (first) {
         html += "<div class=\"steps\"><span class=\"on\"><b>1</b>連上 WiFi</span><span><b>2</b>行事曆和天氣</span></div>\n";
     }
-    html += "<p class=\"intro\">先讓 Glance 連上家裡的 WiFi。行事曆和天氣下一步再設，那時手機有網路，比較好找網址。</p>\n";
+    html += first ? "<p class=\"intro\">先讓 Glance 連上家裡的 WiFi。行事曆和天氣下一步再設，那時手機有網路，比較好找網址。</p>\n"
+                  : "<p class=\"intro\">換了網路或密碼，在這裡改 Glance 要連的 WiFi。不在家裡的話，畫面和更新時間可以到下面的「其他設定」改。</p>\n";
     html += "<form id=\"f\" method=\"post\" action=\"/save\">\n";
     networkPicker(html, current, nearby, false);
     html += "<p class=\"intro\">Glance 只能連 2.4 GHz，這裡也只列得出 2.4 GHz 的網路。找不到家裡的 WiFi 的話，可能它只開了 5 GHz。</p>\n";
+    if (!first) {
+        // Away from home: the screen settings and the data, here too
+        // (kScreenSettingsPath).
+        html += "<div class=\"list\"><a class=\"row\" href=\"";
+        html += kScreenSettingsPath;
+        html += "\"><span class=\"ico\" style=\"background:var(--i-disp)\">" + icon("disp") +
+                "</span><span class=\"lb\">其他設定<small>畫面、更新時間、電池紀錄、清除資料</small></span>" + icon("chev", "chev") +
+                "</a></div>\n";
+    }
     html += "<div class=\"savebar ap show\"><div class=\"in\"><p class=\"help jsonly\" id=\"hint\"></p>"
             "<button class=\"btn pri wide\" id=\"go\" type=\"submit\">連線並重新啟動</button></div></div>\n</form>\n";
     html += "<p class=\"center\" style=\"margin-top:22px\">";
@@ -867,6 +901,23 @@ void renderWifiForm(Html& html, const Settings& current, std::span<const Network
     html += "</p>\n</main>\n";
     script(html, {assets::kPrelude, assets::kPicker, assets::kWifiScript});
     html += "</body></html>\n";
+}
+
+void renderScreenForm(Html& html, const Settings& current, std::span<const std::string> errors) {
+    pageStart(html, "Glance 設定");
+    simpleBar(html, "Glance 設定", "其他設定");
+    html += "<main class=\"in\">\n";
+    errorBox(html, errors);
+    html += "<form id=\"f\" method=\"post\" action=\"/save\">\n<input type=\"hidden\" name=\"screen\" value=\"1\">\n"
+            "<div class=\"sec\">畫面</div>\n";
+    displayCard(html, current);
+    html += "<div class=\"sec\">更新時間</div>\n";
+    scheduleCard(html, current);
+    dataCard(html);  // titled 資料 itself
+    html += "<p class=\"intro\">行事曆、天氣和照片要連上家裡的 WiFi，再打開設定頁改。</p>\n"
+            "<div class=\"savebar ap show\"><div class=\"in\"><button class=\"btn pri wide\" type=\"submit\">儲存並重新啟動</button>"
+            "</div></div>\n</form>\n<p class=\"center\" style=\"margin-top:22px\"><a class=\"quiet\" href=\"/\">回到 WiFi 設定</a></p>\n"
+            "</main>\n</body></html>\n";
 }
 
 void renderForm(Html& html, const Settings& current, std::span<const Network> nearby, std::span<const std::string> errors,
@@ -973,6 +1024,12 @@ std::string renderWifiForm(const Settings& current, std::span<const Network> nea
     renderWifiForm(html, current, nearby, errors, revertedFrom);
     return std::move(html.str());
 }
+std::string renderScreenForm(const Settings& current, std::span<const std::string> errors) {
+    Html html;
+    renderScreenForm(html, current, errors);
+    return std::move(html.str());
+}
+
 std::string renderForm(const Settings& current, std::span<const Network> nearby, std::span<const std::string> errors,
                        std::string_view revertedFrom, const DeviceStatus* status) {
     Html html;
@@ -1062,6 +1119,20 @@ FormResult applyWifiForm(const Settings& current, std::string_view body) {
     FormResult result{current, {}};
     applyWifi(parseForm(body), result.settings, result.errors);
     return result;
+}
+
+FormResult applyScreenForm(const Settings& current, std::string_view body) {
+    FormResult result{current, {}};
+    applyScreen(parseForm(body), result.settings, result.errors);
+    return result;
+}
+
+FormResult applyAccessPointForm(const Settings& current, std::string_view body, bool* screen) {
+    const bool isScreen = find(parseForm(body), "screen") != nullptr;
+    if (screen) {
+        *screen = isScreen;
+    }
+    return isScreen ? applyScreenForm(current, body) : applyWifiForm(current, body);
 }
 
 FormResult applyForm(const Settings& current, std::string_view body) {

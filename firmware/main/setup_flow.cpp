@@ -58,7 +58,7 @@ constexpr uint32_t kSetupSessionLimitMs = 30 * 60 * 1000;
             case setup_mode::Event::saved:
                 ESP_LOGI(kTag, "leaving setup mode (saved)");
                 gBoot.justConfigured = true;
-                gBoot.homeStepNext = onAccessPoint;
+                gBoot.homeStepNext = onAccessPoint && setup_mode::wifiStepSaved();
                 restartInto(false);
             case setup_mode::Event::left:
             case setup_mode::Event::idle:

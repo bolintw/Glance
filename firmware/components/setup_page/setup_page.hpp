@@ -20,11 +20,16 @@ namespace setup_page {
 extern const std::span<const char* const> kCounties;
 
 // Setup happens in two steps, so the phone has internet while it matters:
-// on the access point only WiFi is set (renderWifiForm/applyWifiForm);
+// on the access point WiFi comes first (renderWifiForm/applyWifiForm);
 // calendars, weather and photos come after, from the home network
 // (renderForm/applyForm), where the phone can still look up the URLs. The
 // home-network form can change WiFi too, for moving to another network
-// while the current one still works.
+// while the current one still works. Away from that network, the access
+// point also has 其他設定: the screen settings -- the way up, colors,
+// refresh times (renderScreenForm/applyScreenForm, at kScreenSettingsPath)
+// -- with the wake log and erasing everything, linked from the WiFi form of
+// a device already set up. What needs the internet to look up (calendars,
+// weather) or is slow to send (photos) waits for home.
 //
 // Both forms come pre-filled with `current`. Secrets (WiFi password,
 // calendar URLs, API key) are never sent back to the browser -- a set one
@@ -42,6 +47,9 @@ struct DeviceStatus {
     int landscapePhotos = -1;  // uploaded photos of each shape; -1 = unknown
     int portraitPhotos = -1;
 };
+
+// Where the access point serves the screen settings.
+inline constexpr const char* kScreenSettingsPath = "/screen";
 
 // A network the device found nearby, strongest first.
 struct Network {
@@ -89,6 +97,7 @@ std::string renderWifiForm(const Settings& current, std::span<const Network> nea
 std::string renderForm(const Settings& current, std::span<const Network> nearby,
                        std::span<const std::string> errors, std::string_view revertedFrom = {},
                        const DeviceStatus* status = nullptr);
+std::string renderScreenForm(const Settings& current, std::span<const std::string> errors);
 
 // Shown after a successful save, just before the device restarts. On the
 // WiFi step (`wifiStep`), what to do next: rejoin `ssid` and scan the next
@@ -105,6 +114,7 @@ std::string renderDenied();
 // The same pages, written to `html` (see Html) instead of returned whole.
 void renderWifiForm(Html& html, const Settings& current, std::span<const Network> nearby,
                     std::span<const std::string> errors, std::string_view revertedFrom = {});
+void renderScreenForm(Html& html, const Settings& current, std::span<const std::string> errors);
 void renderForm(Html& html, const Settings& current, std::span<const Network> nearby,
                 std::span<const std::string> errors, std::string_view revertedFrom = {},
                 const DeviceStatus* status = nullptr);
@@ -150,6 +160,11 @@ struct FormResult {
 // network.
 FormResult applyWifiForm(const Settings& current, std::string_view body);
 FormResult applyForm(const Settings& current, std::string_view body);
+// Only what the screen settings form shows; everything else stays.
+FormResult applyScreenForm(const Settings& current, std::string_view body);
+// The access point's /save: the screen settings (they carry screen=1) or
+// the WiFi form, whichever was sent. `screen` says which.
+FormResult applyAccessPointForm(const Settings& current, std::string_view body, bool* screen = nullptr);
 
 // The standard WiFi QR code payload ("WIFI:T:WPA;S:...;P:...;;", or
 // T:nopass without a password) that phone cameras join directly.

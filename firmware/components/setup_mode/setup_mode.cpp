@@ -61,6 +61,7 @@ httpd_handle_t gServer = nullptr;
 Settings gCurrent;
 std::vector<setup_page::Network> gNearby;
 setup_mode::HomeOptions gHome;         // home mode: where updates come from
+bool gWifiStepSaved = false;           // the last save was the access point's WiFi form
 std::atomic<bool> gInstalling{false};  // an update download is under way
 std::vector<std::string> gWifiErrors;  // shown on the WiFi form, e.g. that the last network didn't work
 std::string gRevertedFrom;             // a new WiFi that didn't connect (see settings::revertWifi)
@@ -261,14 +262,23 @@ esp_err_t handleForm(httpd_req_t* req) {
     if (!authorize(req)) {
         return ESP_OK;
     }
-    const setup_page::DeviceStatus status = gMode == Mode::accessPoint ? setup_page::DeviceStatus{} : deviceStatus();
-    return sendHtml(req, [&](setup_page::Html& html) {
-        if (gMode == Mode::accessPoint) {
+    if (gMode == Mode::accessPoint) {
+        return sendHtml(req, [&](setup_page::Html& html) {
             setup_page::renderWifiForm(html, gCurrent, gNearby, gWifiErrors, gRevertedFrom);
-        } else {
-            setup_page::renderForm(html, gCurrent, gNearby, {}, gRevertedFrom, &status);
-        }
+        });
+    }
+    const setup_page::DeviceStatus status = deviceStatus();
+    return sendHtml(req, [&](setup_page::Html& html) {
+        setup_page::renderForm(html, gCurrent, gNearby, {}, gRevertedFrom, &status);
     });
+}
+
+// GET /screen (setup_page::kScreenSettingsPath): the access point's 其他設定,
+// linked from its WiFi form.
+esp_err_t handleScreenSettings(httpd_req_t* req) {
+    touch();
+    ESP_LOGI(kTag, "GET %s", req->uri);
+    return sendHtml(req, [&](setup_page::Html& html) { setup_page::renderScreenForm(html, gCurrent, {}); });
 }
 
 // The whole request body, or nullopt (after answering) if it's too big or
@@ -546,19 +556,23 @@ esp_err_t handleSave(httpd_req_t* req) {
         return ESP_FAIL;
     }
 
-    bool wifiStep = gMode == Mode::accessPoint;
+    // On the access point, the WiFi form or 其他設定 (the screen settings).
+    const bool onAccessPoint = gMode == Mode::accessPoint;
+    bool screen = false;
+    setup_page::FormResult result = onAccessPoint ? setup_page::applyAccessPointForm(gCurrent, *body, &screen)
+                                                  : setup_page::applyForm(gCurrent, *body);
     auto render = [&](const Settings& s, std::span<const std::string> errors) {
-        return [&s, errors, wifiStep](setup_page::Html& html) {
-            if (wifiStep) {
+        return [&s, errors, screen, onAccessPoint](setup_page::Html& html) {
+            if (screen) {
+                setup_page::renderScreenForm(html, s, errors);
+            } else if (onAccessPoint) {
                 setup_page::renderWifiForm(html, s, gNearby, errors);
-                return;
+            } else {
+                const setup_page::DeviceStatus status = deviceStatus();
+                setup_page::renderForm(html, s, gNearby, errors, {}, &status);
             }
-            const setup_page::DeviceStatus status = deviceStatus();
-            setup_page::renderForm(html, s, gNearby, errors, {}, &status);
         };
     };
-    setup_page::FormResult result =
-        wifiStep ? setup_page::applyWifiForm(gCurrent, *body) : setup_page::applyForm(gCurrent, *body);
     if (!result.errors.empty()) {
         return sendHtml(req, render(result.settings, result.errors));
     }
@@ -568,7 +582,10 @@ esp_err_t handleSave(httpd_req_t* req) {
     }
     ESP_LOGI(kTag, "settings saved");
     gCurrent = result.settings;
-    esp_err_t err = sendHtml(req, [&](setup_page::Html& html) { setup_page::renderSaved(html, wifiStep, gCurrent.wifiSsid); });
+    // The WiFi step saved: a first setup goes on to the home-network step
+    // (see main.cpp), and the page says what's next. Not after 其他設定.
+    gWifiStepSaved = onAccessPoint && !screen;
+    esp_err_t err = sendHtml(req, [&](setup_page::Html& html) { setup_page::renderSaved(html, gWifiStepSaved, gCurrent.wifiSsid); });
     xEventGroupSetBits(gEvents, kSavedBit);
     return err;
 }
@@ -621,6 +638,8 @@ esp_err_t startHttp() {
     static const httpd_uri_t photoDelete = {
         .uri = "/photos/*", .method = HTTP_POST, .handler = handlePhotoDelete, .user_ctx = nullptr};
     static const httpd_uri_t other = {.uri = "/*", .method = HTTP_GET, .handler = handleRedirect, .user_ctx = nullptr};
+    static const httpd_uri_t screenSettings = {
+        .uri = setup_page::kScreenSettingsPath, .method = HTTP_GET, .handler = handleScreenSettings, .user_ctx = nullptr};
     static const httpd_uri_t leave = {.uri = "/exit", .method = HTTP_POST, .handler = handleExit, .user_ctx = nullptr};
     static const httpd_uri_t restart = {
         .uri = "/restart", .method = HTTP_POST, .handler = handleRestart, .user_ctx = nullptr};
@@ -630,6 +649,7 @@ esp_err_t startHttp() {
     httpd_register_uri_handler(gServer, &resetConfirm);  // before the access point's catch-all
     httpd_register_uri_handler(gServer, &wakeLog);
     if (gMode == Mode::accessPoint) {
+        httpd_register_uri_handler(gServer, &screenSettings);  // before the catch-all
         httpd_register_uri_handler(gServer, &other);
         return ESP_OK;
     }
@@ -749,6 +769,8 @@ esp_err_t startOnLan(const Settings& current) {
     gSessionStartUs = esp_timer_get_time();
     return startHttp();
 }
+
+bool wifiStepSaved() { return gWifiStepSaved; }
 
 bool wasSaved() { return gEvents && (xEventGroupGetBits(gEvents) & (kSavedBit | kErasedBit)); }
 bool eraseAsked() { return gEvents && (xEventGroupGetBits(gEvents) & kErasedBit); }

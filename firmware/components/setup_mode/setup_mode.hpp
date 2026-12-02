@@ -73,6 +73,10 @@ void eraseEverything();
 // home network the device is already connected to, so a computer on that
 // network can drive them -- no access point, no DNS. Adds POST /restart.
 esp_err_t startOnLan(const Settings& current);
+// After Event::saved on the access point: whether it was the WiFi form,
+// not 其他設定 (setup_page::renderScreenForm) -- only the WiFi step leads
+// on to the home-network step.
+bool wifiStepSaved();
 // Whether the setup page saved settings or asked to erase everything
 // (meant for polling in LAN mode); eraseAsked() tells the two apart.
 bool wasSaved();
