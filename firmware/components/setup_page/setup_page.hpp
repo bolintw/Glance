@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -165,6 +166,23 @@ FormResult applyScreenForm(const Settings& current, std::string_view body);
 // The access point's /save: the screen settings (they carry screen=1) or
 // the WiFi form, whichever was sent. `screen` says which.
 FormResult applyAccessPointForm(const Settings& current, std::string_view body, bool* screen = nullptr);
+
+// What the access point answers an iPhone's "am I online?" probe with,
+// once the phone has loaded the setup page. Until then every unknown path
+// redirects to the page, which is how phones know to pop it up; from then
+// on the network counts as logged in, as a hotel's would after its page:
+// the iPhone keeps the connection when the page is closed (rather than
+// going back to the home WiFi), and lets Safari reach the page again,
+// which it won't on a network still waiting for its login.
+//
+// Only the system's own probe (its User-Agent says CaptiveNetworkSupport)
+// is answered: the page's window loads the same address in a browser
+// right after, and answered too it would swap the form for "Success".
+// Android and Windows are left as they were: Android closes its sign-in
+// page once a network counts as logged in. nullopt when it's not such a
+// probe: redirect.
+inline constexpr std::string_view kSuccessPage = "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>";
+bool isApplesProbe(std::string_view uri, std::string_view userAgent);
 
 // The standard WiFi QR code payload ("WIFI:T:WPA;S:...;P:...;;", or
 // T:nopass without a password) that phone cameras join directly.

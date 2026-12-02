@@ -115,13 +115,21 @@ void renderLan(Canvas& canvas, std::string_view qrPayload) {
 
 void renderPhoneJoined(Canvas& canvas, std::string_view url) {
     canvas.fill(kBackground);
-    // The hands come in from the bottom edge.
-    drawIconCentred(canvas, kWidth / 2, kHeight, icons::kSetupPhoneHand);
-    if (!url.empty()) {
-        const Font& font = kNotoSansTcBold30;
-        int width = iconWidth(icons::kSetupSmallGlobe) + 12 + measureText(url, font);
-        drawValue(canvas, (kWidth - width) / 2, 22, icons::kSetupSmallGlobe, url);
+    if (url.empty()) {
+        // The hands come in from the bottom edge.
+        drawIconCentred(canvas, kWidth / 2, kHeight, icons::kSetupPhoneHand);
+        return;
     }
+    // On the access point, the page's address as a QR code, laid out as
+    // the WiFi step's: scanned, it opens the page in the browser, for when
+    // it closed or never popped up. (Nothing secret in it: the WiFi's
+    // password came down with the first QR code.)
+    drawQr(canvas, url);
+    drawIconCentred(canvas, kRightCentre + 10, 262, icons::kSetupScanHand);
+    drawStepDots(canvas, kRightCentre, 282, 1);
+    const Font& font = kNotoSansTcBold30;
+    int width = iconWidth(icons::kSetupSmallGlobe) + 12 + measureText(url, font);
+    drawValue(canvas, kRightCentre - width / 2, 306, icons::kSetupSmallGlobe, url);
 }
 
 void renderIntruder(Canvas& canvas) {

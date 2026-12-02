@@ -495,6 +495,20 @@ void testAccessPointScreenSettings() {
     CHECK(wifiOnly.settings.icsUrls[0] == configured().icsUrls[0]);
 }
 
+// Once the page has loaded, the iPhone's own probe is told it's online;
+// the page's window, loading the same address, still gets the form.
+void testProbeAnswers() {
+    const char* system = "CaptiveNetworkSupport-481.120.2 wispr";
+    const char* browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+    CHECK(setup_page::isApplesProbe("/hotspot-detect.html", system));
+    CHECK(setup_page::isApplesProbe("/library/test/success.html?x", system));
+    CHECK(!setup_page::isApplesProbe("/hotspot-detect.html", browser));
+    CHECK(!setup_page::isApplesProbe("/hotspot-detect.html", ""));
+    CHECK(!setup_page::isApplesProbe("/", system));
+    CHECK(!setup_page::isApplesProbe("/generate_204", system));  // Android's: left alone
+    CHECK(setup_page::kSuccessPage.find("<TITLE>Success</TITLE>") != std::string_view::npos);
+}
+
 // Streamed pages (what the device sends, a few KB at a time) are the same
 // as whole ones, and no piece but the long constant ones is big.
 void testStreamedPages() {
@@ -546,6 +560,7 @@ int main() {
     testAutoUpdate();
     testWifiStepPage();
     testAccessPointScreenSettings();
+    testProbeAnswers();
     testStreamedPages();
     if (failures) {
         std::printf("%d failure(s)\n", failures);

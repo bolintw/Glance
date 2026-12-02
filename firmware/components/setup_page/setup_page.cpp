@@ -1180,6 +1180,12 @@ FormResult applyForm(const Settings& current, std::string_view body) {
     return result;
 }
 
+bool isApplesProbe(std::string_view uri, std::string_view userAgent) {
+    const std::string_view path = uri.substr(0, uri.find('?'));
+    return (path == "/hotspot-detect.html" || path == "/library/test/success.html") &&
+           userAgent.find("CaptiveNetworkSupport") != std::string_view::npos;
+}
+
 std::string wifiQrPayload(std::string_view ssid, std::string_view password) {
     auto escape = [](std::string_view text) {
         std::string out;

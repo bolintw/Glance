@@ -26,8 +26,8 @@ void render(Canvas& canvas, std::string_view qrPayload, std::string_view ssid, s
 void renderLan(Canvas& canvas, std::string_view qrPayload);
 
 // The phone is in, the QR code comes down: carry on on the phone. On the
-// access point `url` is the page's address, in case it didn't pop up;
-// empty on the home network.
+// access point `url` is the page's address, shown as a QR code to scan in
+// case the page closed or didn't pop up; empty on the home network.
 void renderPhoneJoined(Canvas& canvas, std::string_view url);
 
 // A second device got in and setup closed: press the button (at the

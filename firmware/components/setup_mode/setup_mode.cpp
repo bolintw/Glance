@@ -62,6 +62,9 @@ Settings gCurrent;
 std::vector<setup_page::Network> gNearby;
 setup_mode::HomeOptions gHome;         // home mode: where updates come from
 bool gWifiStepSaved = false;           // the last save was the access point's WiFi form
+// A phone has loaded the access point's page: its probes are told it's
+// online from now on (setup_page::probeAnswer).
+std::atomic<bool> gPageLoaded{false};
 std::atomic<bool> gInstalling{false};  // an update download is under way
 std::vector<std::string> gWifiErrors;  // shown on the WiFi form, e.g. that the last network didn't work
 std::string gRevertedFrom;             // a new WiFi that didn't connect (see settings::revertWifi)
@@ -263,6 +266,7 @@ esp_err_t handleForm(httpd_req_t* req) {
         return ESP_OK;
     }
     if (gMode == Mode::accessPoint) {
+        gPageLoaded = true;
         return sendHtml(req, [&](setup_page::Html& html) {
             setup_page::renderWifiForm(html, gCurrent, gNearby, gWifiErrors, gRevertedFrom);
         });
@@ -278,6 +282,7 @@ esp_err_t handleForm(httpd_req_t* req) {
 esp_err_t handleScreenSettings(httpd_req_t* req) {
     touch();
     ESP_LOGI(kTag, "GET %s", req->uri);
+    gPageLoaded = true;
     return sendHtml(req, [&](setup_page::Html& html) { setup_page::renderScreenForm(html, gCurrent, {}); });
 }
 
@@ -595,7 +600,13 @@ esp_err_t handleSave(httpd_req_t* req) {
 // tells the phone there's a captive portal to show.
 esp_err_t handleRedirect(httpd_req_t* req) {
     touch();
-    ESP_LOGI(kTag, "redirecting %s", req->uri);
+    char agent[96] = {};
+    httpd_req_get_hdr_value_str(req, "User-Agent", agent, sizeof(agent));  // cut short if longer: fine
+    if (gPageLoaded && setup_page::isApplesProbe(req->uri, agent)) {
+        ESP_LOGI(kTag, "online, to the probe %s (%s)", req->uri, agent);
+        return sendText(req, "200 OK", "text/html", setup_page::kSuccessPage);
+    }
+    ESP_LOGI(kTag, "redirecting %s (%.40s)", req->uri, agent);
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", kPageUrl);
     return httpd_resp_send(req, nullptr, 0);
