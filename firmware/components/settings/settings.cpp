@@ -37,6 +37,9 @@ constexpr const char* kGuestSsidKey = "guest_ssid";
 constexpr const char* kGuestPasswordKey = "guest_pass";
 constexpr const char* kPhotoNextKey = "photo_next";    // u8, 0xFF = none
 constexpr const char* kPhotoShownKey = "photo_shown";  // u32 bitmask
+constexpr const char* kPhotoLastKey = "photo_last";    // u8, 0xFF = none
+constexpr const char* kPhotoSeqKey = "photo_seq";      // u8, 0 = shuffle, 1 = sequential
+constexpr const char* kPhotoOrderKey = "photo_order";  // blob: uint8_t[] uploaded slot order
 constexpr const char* kWorkingSsidKey = "wifi_ok_ssid";
 constexpr const char* kWorkingPasswordKey = "wifi_ok_pass";
 constexpr const char* kWifiRevertKey = "wifi_reverted";  // the network that didn't connect
@@ -469,8 +472,29 @@ esp_err_t savePrivacyMode(bool on) {
 
 photo_rotation::State loadPhotoRotation() {
     Nvs nvs(NVS_READONLY);
+    photo_rotation::State state;
     uint8_t next = nvs.readU8(kPhotoNextKey, 0xFF);
-    return {next == 0xFF ? -1 : next, nvs.readU32(kPhotoShownKey, 0)};
+    state.showNext = next == 0xFF ? -1 : next;
+    state.shown = nvs.readU32(kPhotoShownKey, 0);
+    uint8_t last = nvs.readU8(kPhotoLastKey, 0xFF);
+    state.lastShown = last == 0xFF ? -1 : last;
+    state.sequential = nvs.readU8(kPhotoSeqKey, 0) != 0;
+    if (nvs.ok()) {
+        size_t len = 0;
+        if (nvs_get_blob(nvs.handle(), kPhotoOrderKey, nullptr, &len) == ESP_OK && len > 0 &&
+            len <= static_cast<size_t>(photo_rotation::kMaxUploadedSlots)) {
+            std::vector<uint8_t> raw(len);
+            if (nvs_get_blob(nvs.handle(), kPhotoOrderKey, raw.data(), &len) == ESP_OK) {
+                std::vector<int> parsed;
+                parsed.reserve(len);
+                for (size_t i = 0; i < len; i++) {
+                    parsed.push_back(raw[i]);
+                }
+                photo_rotation::setOrder(state, parsed);
+            }
+        }
+    }
+    return state;
 }
 
 esp_err_t savePhotoRotation(const photo_rotation::State& state) {
@@ -481,6 +505,22 @@ esp_err_t savePhotoRotation(const photo_rotation::State& state) {
     esp_err_t err = nvs.writeU8(kPhotoNextKey, state.showNext < 0 ? 0xFF : static_cast<uint8_t>(state.showNext));
     if (err == ESP_OK) {
         err = nvs.writeU32(kPhotoShownKey, state.shown);
+    }
+    if (err == ESP_OK) {
+        err = nvs.writeU8(kPhotoLastKey, state.lastShown < 0 ? 0xFF : static_cast<uint8_t>(state.lastShown));
+    }
+    if (err == ESP_OK) {
+        err = nvs.writeU8(kPhotoSeqKey, state.sequential ? 1 : 0);
+    }
+    if (err == ESP_OK) {
+        std::vector<uint8_t> raw;
+        raw.reserve(state.order.size());
+        for (int slot : state.order) {
+            if (slot >= 0 && slot < photo_rotation::kMaxUploadedSlots) {
+                raw.push_back(static_cast<uint8_t>(slot));
+            }
+        }
+        err = raw.empty() ? nvs.erase(kPhotoOrderKey) : nvs.writeBlob(kPhotoOrderKey, raw.data(), raw.size());
     }
     return err == ESP_OK ? nvs.commit() : err;
 }

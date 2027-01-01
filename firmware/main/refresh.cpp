@@ -92,20 +92,24 @@ PrivacyPhoto pickPhoto(const Settings& settings) {
         }
     }
     photo_rotation::State rotation = settings::loadPhotoRotation();
-    int id = photo_rotation::pick(ids, rotation, gBoot.lastPhoto, [] { return esp_random(); });
+    const int prev = gBoot.lastPhoto != UINT8_MAX ? static_cast<int>(gBoot.lastPhoto) : rotation.lastShown;
+    int id = photo_rotation::pick(ids, rotation, prev, [] { return esp_random(); });
     settings::savePhotoRotation(rotation);
     gBoot.lastPhoto = static_cast<uint8_t>(id);
 
     if (id < kBuiltInPhotoId) {
         if (auto mapping = photo_store::open(id)) {
-            ESP_LOGI(kTag, "privacy photo: uploaded, slot %d", id);
+            ESP_LOGI(kTag, "privacy photo: uploaded, slot %d (%s)", id, rotation.sequential ? "sequential" : "shuffle");
             GrayBitmap gray{mapping->width(), mapping->height(), mapping->gray()};
             return {gray, std::move(mapping)};
         }
         id = kBuiltInPhotoId;  // unreadable upload: fall back to a built-in
+        rotation.lastShown = id;
+        settings::savePhotoRotation(rotation);
+        gBoot.lastPhoto = static_cast<uint8_t>(id);
     }
     const size_t index = static_cast<size_t>(id - kBuiltInPhotoId);
-    ESP_LOGI(kTag, "privacy photo: built-in %zu", index);
+    ESP_LOGI(kTag, "privacy photo: built-in %zu (%s)", index, rotation.sequential ? "sequential" : "shuffle");
     return {builtIn[index], nullptr};
 }
 

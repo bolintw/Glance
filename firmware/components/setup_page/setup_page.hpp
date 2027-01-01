@@ -145,10 +145,30 @@ struct StoredPhoto {
     int height;
 };
 // GET /photos/list: {"max":20,"width":800,"height":480,"builtIn":true,
+// "sequential":false,"current":-1,"next":-1,
 // "photos":[{"slot":0,"width":800,"height":480},...]} -- width and height
 // are the screen's as the device stands now, the shape an upload is cropped
-// to; builtIn is Settings::builtInPhotos.
-std::string photosListJson(std::span<const StoredPhoto> photos, size_t max, int width, int height, bool builtIn);
+// to; builtIn is Settings::builtInPhotos; sequential/current/next come from
+// photo_rotation::State.
+std::string photosListJson(std::span<const StoredPhoto> photos, size_t max, int width, int height, bool builtIn,
+                           bool sequential = false, int current = -1, int next = -1);
+
+// Parsed POST /photos/order body (application/x-www-form-urlencoded):
+// optional mode ("shuffle" or "sequential") and optional comma-separated
+// slot order ("3,0,5").
+struct PhotoOrderRequest {
+    std::optional<bool> sequential;
+    std::optional<std::vector<int>> order;
+};
+std::optional<PhotoOrderRequest> parsePhotoOrder(std::string_view body);
+
+// Parsed POST /photos/<slot>/<action> URI.
+enum class PhotoAction { none, del, setNext };
+struct ParsedPhotoAction {
+    int slot = -1;
+    PhotoAction action = PhotoAction::none;
+};
+ParsedPhotoAction parsePhotoActionUri(std::string_view uri);
 
 struct FormResult {
     Settings settings;

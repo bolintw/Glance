@@ -125,8 +125,19 @@ ol.next li{display:flex;gap:12px;align-items:flex-start;background:var(--card);b
 ol.next li::before{content:counter(n);width:24px;height:24px;border-radius:50%;background:var(--acc);color:var(--acc-fg);display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}
 .page h1{font-size:21px;margin:8px 4px 10px}
 .thumbs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 12px}
-.thumb canvas{width:100%;display:block;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.thumb{display:flex;flex-direction:column}
+.thumb canvas{width:100%;display:block;border-radius:8px;border:2px solid var(--line);background:var(--bg)}
+.thumb.now canvas{border-color:var(--good);box-shadow:0 0 0 2px var(--good-soft)}
+.thumb.upnext canvas{border-color:var(--warn);box-shadow:0 0 0 2px var(--warn-soft)}
 .thumb.other canvas{opacity:.35}.thumb .shape{font-size:12.5px;color:var(--mut);margin:4px 0}.thumb .btn{width:100%}
+.thumb .meta{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:5px 0 2px;min-height:22px}
+.thumb .idx{font-size:12px;font-weight:650;color:var(--mut);margin-right:auto}
+.thumb .pacts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.thumb .pacts .btn{padding:6px 4px;font-size:13px}
+.thumb .pacts .btn.full{grid-column:1/-1}
+.seg button{flex:1;border:0;border-left:1px solid var(--line);background:none;padding:8px 10px;font-size:14px;cursor:pointer;color:var(--fg)}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--acc);color:var(--acc-fg);font-weight:600}
 #preview{width:100%;border-radius:8px;border:1px solid var(--line);touch-action:none;cursor:grab;display:block;margin:10px 0}
 input[type=range]{width:100%;accent-color:var(--acc)}
 .file{position:relative;overflow:hidden;display:block;margin:10px 0 12px}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}

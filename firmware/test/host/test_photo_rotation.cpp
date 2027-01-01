@@ -1,6 +1,7 @@
 // Host-side tests for privacy mode's photo rotation.
 // Build and run: `make -C firmware/test/host`.
 
+#include <algorithm>
 #include <cstdio>
 #include <set>
 #include <vector>
@@ -85,6 +86,81 @@ void testReusedSlotStartsUnseen() {
     CHECK(!(s.shown & 0b10));
     photo_rotation::added(s, 1);
     CHECK(photo_rotation::pick(slots, s, 0, lcg) == 1);
+    CHECK(s.lastShown == 1);
+}
+
+void testSequentialOrderAndWrap() {
+    std::vector<int> slots = {0, 2, 5};
+    State s;
+    s.sequential = true;
+    photo_rotation::setOrder(s, std::vector<int>{5, 0, 2});
+
+    // Starts at first in order when nothing was shown yet.
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 5);
+    CHECK(s.lastShown == 5);
+    // Advances through custom order and wraps around.
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 0);
+    CHECK(s.lastShown == 0);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 2);
+    CHECK(s.lastShown == 2);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 5);
+    CHECK(s.lastShown == 5);
+}
+
+void testSequentialStartNextAndBuiltIns() {
+    // Option A: uploaded slots ordered first, built-in prints (20, 21) trail at the end.
+    std::vector<int> slots = {0, 1, 20, 21};
+    State s;
+    s.sequential = true;
+    photo_rotation::setOrder(s, std::vector<int>{1, 0});
+    s.showNext = 0;
+
+    // Explicit start position plays first, then continues in order (built-ins at end, then wraps).
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 0);
+    CHECK(s.showNext == -1);
+    CHECK(s.lastShown == 0);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 20);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 21);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 1);
+    CHECK(photo_rotation::pick(slots, s, -1, lcg) == 0);
+}
+
+void testSetOrderPreservesOtherOrientationAndDedupes() {
+    State s;
+    photo_rotation::added(s, 0);  // landscape
+    photo_rotation::added(s, 1);  // portrait
+    photo_rotation::added(s, 2);  // landscape
+    photo_rotation::added(s, 3);  // portrait
+    // Reorder landscape slots only; portrait slots (1, 3) keep their relative order afterward.
+    photo_rotation::setOrder(s, std::vector<int>{2, 0, 2, -1, 25});
+    CHECK(s.order == (std::vector<int>{2, 0, 1, 3}));
+
+    std::vector<int> portraitOnly = {1, 3};
+    CHECK(photo_rotation::orderedSlots(portraitOnly, s.order) == (std::vector<int>{1, 3}));
+    std::vector<int> landscapeOnly = {0, 2};
+    CHECK(photo_rotation::orderedSlots(landscapeOnly, s.order) == (std::vector<int>{2, 0}));
+
+    // Removing a slot clears it from order and lastShown.
+    s.lastShown = 2;
+    photo_rotation::removed(s, 2);
+    CHECK(s.order == (std::vector<int>{0, 1, 3}));
+    CHECK(s.lastShown == -1);
+}
+
+void testToggleBetweenShuffleAndSequential() {
+    std::vector<int> slots = {0, 1, 2};
+    State s;
+    photo_rotation::setOrder(s, std::vector<int>{2, 1, 0});
+    int first = photo_rotation::pick(slots, s, -1, lcg);
+    CHECK(s.lastShown == first);
+
+    // Switch to sequential: continues from whichever photo was currently playing.
+    s.sequential = true;
+    int second = photo_rotation::pick(slots, s, -1, lcg);
+    std::vector<int> expectedOrder = {2, 1, 0};
+    auto it = std::find(expectedOrder.begin(), expectedOrder.end(), first);
+    int expectedNext = expectedOrder[(static_cast<size_t>(it - expectedOrder.begin()) + 1) % expectedOrder.size()];
+    CHECK(second == expectedNext);
 }
 
 }  // namespace
@@ -95,6 +171,10 @@ int main() {
     testOnePhoto();
     testRemovedPhotos();
     testReusedSlotStartsUnseen();
+    testSequentialOrderAndWrap();
+    testSequentialStartNextAndBuiltIns();
+    testSetOrderPreservesOtherOrientationAndDedupes();
+    testToggleBetweenShuffleAndSequential();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;
