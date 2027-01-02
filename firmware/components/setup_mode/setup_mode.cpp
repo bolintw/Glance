@@ -395,13 +395,35 @@ esp_err_t handlePhotosList(httpd_req_t* req) {
     if (!authorize(req)) {
         return ESP_OK;
     }
-    std::vector<setup_page::StoredPhoto> stored;
-    for (const photo_store::Entry& entry : photo_store::list()) {
-        stored.push_back({entry.slot, entry.width, entry.height});
-    }
     const auto [width, height] = screenShape();
+    const photo_rotation::State rotation = settings::loadPhotoRotation();
+    const std::vector<photo_store::Entry> entries = photo_store::list();
+
+    std::vector<int> activeSlots;
+    std::vector<int> otherSlots;
+    for (const photo_store::Entry& entry : entries) {
+        if (entry.width == width && entry.height == height) {
+            activeSlots.push_back(entry.slot);
+        } else {
+            otherSlots.push_back(entry.slot);
+        }
+    }
+    std::vector<setup_page::StoredPhoto> stored;
+    stored.reserve(entries.size());
+    auto appendOrdered = [&](const std::vector<int>& slots) {
+        for (int slot : photo_rotation::orderedSlots(slots, rotation.order)) {
+            auto it = std::find_if(entries.begin(), entries.end(), [slot](const auto& e) { return e.slot == slot; });
+            if (it != entries.end()) {
+                stored.push_back({it->slot, it->width, it->height});
+            }
+        }
+    };
+    appendOrdered(activeSlots);
+    appendOrdered(otherSlots);
+
     return sendText(req, "200 OK", "application/json",
-                    setup_page::photosListJson(stored, photo_store::kMaxPhotos, width, height, gCurrent.builtInPhotos));
+                    setup_page::photosListJson(stored, photo_store::kMaxPhotos, width, height, gCurrent.builtInPhotos,
+                                               rotation.sequential, rotation.lastShown, rotation.showNext));
 }
 
 // GET /photos/<n>: the stored 2bpp image, for the page's thumbnails.
@@ -446,8 +468,8 @@ esp_err_t handlePhotoAdd(httpd_req_t* req) {
     return sendText(req, "200 OK", "application/json", "{\"slot\":" + std::to_string(slot) + "}");
 }
 
-// POST /photos/<n>/delete
-esp_err_t handlePhotoDelete(httpd_req_t* req) {
+// POST /photos/order: updates playback mode (shuffle/sequential) and/or custom slot order.
+esp_err_t handlePhotoOrder(httpd_req_t* req) {
     touch();
     if (!authorize(req)) {
         return ESP_OK;
@@ -455,14 +477,65 @@ esp_err_t handlePhotoDelete(httpd_req_t* req) {
     if (refuseWhileInstalling(req)) {
         return ESP_OK;
     }
-    int slot = slotFromUri(req->uri);
-    if (photo_store::remove(slot) != ESP_OK) {
-        return sendText(req, "404 Not Found", "text/plain", "no such photo");
+    auto body = readBody<std::string>(req, kMaxFormBytes);
+    if (!body) {
+        return ESP_FAIL;
+    }
+    auto parsed = setup_page::parsePhotoOrder(*body);
+    if (!parsed) {
+        return sendText(req, "400 Bad Request", "text/plain; charset=utf-8", "無效的播放順序設定");
     }
     photo_rotation::State rotation = settings::loadPhotoRotation();
-    photo_rotation::removed(rotation, slot);
-    settings::savePhotoRotation(rotation);
-    return sendText(req, "200 OK", "text/plain", "deleted");
+    if (parsed->sequential) {
+        rotation.sequential = *parsed->sequential;
+    }
+    if (parsed->order) {
+        photo_rotation::setOrder(rotation, *parsed->order);
+    }
+    if (settings::savePhotoRotation(rotation) != ESP_OK) {
+        return sendText(req, "500 Internal Server Error", "text/plain; charset=utf-8", "儲存失敗");
+    }
+    ESP_LOGI(kTag, "photo rotation updated: mode=%s, order=%zu", rotation.sequential ? "sequential" : "shuffle",
+             rotation.order.size());
+    return sendText(req, "200 OK", "application/json", "{\"ok\":true}");
+}
+
+// POST /photos/<n>/delete or POST /photos/<n>/next
+esp_err_t handlePhotoAction(httpd_req_t* req) {
+    touch();
+    if (!authorize(req)) {
+        return ESP_OK;
+    }
+    if (refuseWhileInstalling(req)) {
+        return ESP_OK;
+    }
+    const setup_page::ParsedPhotoAction parsed = setup_page::parsePhotoActionUri(req->uri);
+    if (parsed.action == setup_page::PhotoAction::del) {
+        if (photo_store::remove(parsed.slot) != ESP_OK) {
+            return sendText(req, "404 Not Found", "text/plain", "no such photo");
+        }
+        photo_rotation::State rotation = settings::loadPhotoRotation();
+        photo_rotation::removed(rotation, parsed.slot);
+        settings::savePhotoRotation(rotation);
+        ESP_LOGI(kTag, "photo deleted: slot %d", parsed.slot);
+        return sendText(req, "200 OK", "text/plain", "deleted");
+    }
+    if (parsed.action == setup_page::PhotoAction::setNext) {
+        const auto entries = photo_store::list();
+        const bool exists =
+            std::any_of(entries.begin(), entries.end(), [&](const auto& e) { return e.slot == parsed.slot; });
+        if (!exists) {
+            return sendText(req, "404 Not Found", "text/plain", "no such photo");
+        }
+        photo_rotation::State rotation = settings::loadPhotoRotation();
+        rotation.showNext = parsed.slot;
+        if (settings::savePhotoRotation(rotation) != ESP_OK) {
+            return sendText(req, "500 Internal Server Error", "text/plain; charset=utf-8", "儲存失敗");
+        }
+        ESP_LOGI(kTag, "next photo set to slot %d", parsed.slot);
+        return sendText(req, "200 OK", "application/json", "{\"next\":" + std::to_string(parsed.slot) + "}");
+    }
+    return sendText(req, "404 Not Found", "text/plain", "unknown photo action");
 }
 
 // POST /restart, LAN mode only: restarts without touching any settings.
@@ -621,7 +694,7 @@ esp_err_t startHttp() {
     config.uri_match_fn = httpd_uri_match_wildcard;
     config.lru_purge_enable = true;  // phones open many probe connections at once
     config.stack_size = 8192;        // the form is built with std::string
-    config.max_uri_handlers = 16;
+    config.max_uri_handlers = 20;
     esp_err_t err = httpd_start(&gServer, &config);
     if (err != ESP_OK) {
         return err;
@@ -644,10 +717,12 @@ esp_err_t startHttp() {
         .uri = "/photos/list", .method = HTTP_GET, .handler = handlePhotosList, .user_ctx = nullptr};
     static const httpd_uri_t photoAdd = {
         .uri = "/photos/add", .method = HTTP_POST, .handler = handlePhotoAdd, .user_ctx = nullptr};
+    static const httpd_uri_t photoOrder = {
+        .uri = "/photos/order", .method = HTTP_POST, .handler = handlePhotoOrder, .user_ctx = nullptr};
     static const httpd_uri_t photoGet = {
         .uri = "/photos/*", .method = HTTP_GET, .handler = handlePhotoGet, .user_ctx = nullptr};
-    static const httpd_uri_t photoDelete = {
-        .uri = "/photos/*", .method = HTTP_POST, .handler = handlePhotoDelete, .user_ctx = nullptr};
+    static const httpd_uri_t photoAction = {
+        .uri = "/photos/*", .method = HTTP_POST, .handler = handlePhotoAction, .user_ctx = nullptr};
     static const httpd_uri_t other = {.uri = "/*", .method = HTTP_GET, .handler = handleRedirect, .user_ctx = nullptr};
     static const httpd_uri_t screenSettings = {
         .uri = setup_page::kScreenSettingsPath, .method = HTTP_GET, .handler = handleScreenSettings, .user_ctx = nullptr};
@@ -665,8 +740,8 @@ esp_err_t startHttp() {
         return ESP_OK;
     }
     // First match wins: the specific paths before their wildcards.
-    for (const httpd_uri_t* handler :
-         {&photosScript, &photosList, &photoAdd, &photoGet, &photoDelete, &updateCheck, &updateInstall, &leave}) {
+    for (const httpd_uri_t* handler : {&photosScript, &photosList, &photoAdd, &photoOrder, &photoGet, &photoAction,
+                                       &updateCheck, &updateInstall, &leave}) {
         httpd_register_uri_handler(gServer, handler);
     }
     if (gMode == Mode::devLan) {

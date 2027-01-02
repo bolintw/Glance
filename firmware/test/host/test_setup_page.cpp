@@ -391,17 +391,45 @@ void testAccessPointPassword() {
 
 void testPhotosPage() {
     std::vector<setup_page::StoredPhoto> photos = {{0, 800, 480}, {3, 480, 800}};
-    CHECK(setup_page::photosListJson(photos, 20, 800, 480, true) ==
-          R"({"max":20,"width":800,"height":480,"builtIn":true,"photos":[{"slot":0,"width":800,"height":480},)"
+    CHECK(setup_page::photosListJson(photos, 20, 800, 480, true, true, 0, 3) ==
+          R"({"max":20,"width":800,"height":480,"builtIn":true,"sequential":true,"current":0,"next":3,"photos":[{"slot":0,"width":800,"height":480},)"
           R"({"slot":3,"width":480,"height":800}]})");
     CHECK(setup_page::photosListJson({}, 20, 480, 800, false) ==
-          R"({"max":20,"width":480,"height":800,"builtIn":false,"photos":[]})");
+          R"({"max":20,"width":480,"height":800,"builtIn":false,"sequential":false,"current":-1,"next":-1,"photos":[]})");
+
+    // POST /photos/order parser
+    auto both = setup_page::parsePhotoOrder("mode=sequential&order=3%2C0%2C5");
+    CHECK(both && both->sequential && *both->sequential == true && both->order &&
+          *both->order == (std::vector<int>{3, 0, 5}));
+    auto shuffleOnly = setup_page::parsePhotoOrder("mode=shuffle");
+    CHECK(shuffleOnly && shuffleOnly->sequential && *shuffleOnly->sequential == false && !shuffleOnly->order);
+    auto orderOnly = setup_page::parsePhotoOrder("order=2,1");
+    CHECK(orderOnly && !orderOnly->sequential && orderOnly->order && *orderOnly->order == (std::vector<int>{2, 1}));
+    auto clearOrder = setup_page::parsePhotoOrder("order=");
+    CHECK(clearOrder && clearOrder->order && clearOrder->order->empty());
+    CHECK(!setup_page::parsePhotoOrder(""));
+    CHECK(!setup_page::parsePhotoOrder("mode=invalid"));
+    CHECK(!setup_page::parsePhotoOrder("order=1,abc"));
+    CHECK(!setup_page::parsePhotoOrder("order=-1"));
+
+    // POST /photos/<slot>/<action> URI parser
+    auto del = setup_page::parsePhotoActionUri("/photos/4/delete");
+    CHECK(del.slot == 4 && del.action == setup_page::PhotoAction::del);
+    auto next = setup_page::parsePhotoActionUri("/photos/12/next?t=abc");
+    CHECK(next.slot == 12 && next.action == setup_page::PhotoAction::setNext);
+    CHECK(setup_page::parsePhotoActionUri("/photos/4/unknown").action == setup_page::PhotoAction::none);
+    CHECK(setup_page::parsePhotoActionUri("/photos/abc/delete").action == setup_page::PhotoAction::none);
+    CHECK(setup_page::parsePhotoActionUri("/photos/4").action == setup_page::PhotoAction::none);
+
     std::string script(setup_page::photosScript());
     CHECK(contains(script, "fetch('/photos/list')"));
     CHECK(contains(script, "fetch('/photos/add'"));
+    CHECK(contains(script, "fetch('/photos/order'"));
+    CHECK(contains(script, "/next"));
     CHECK(contains(script, "// --- dither begin ---") && contains(script, "// --- dither end ---"));
     std::string form = setup_page::renderForm(Settings{}, {}, {});
     CHECK(contains(form, "href=\"#photos\"") && contains(form, "id=\"v-photos\""));
+    CHECK(contains(form, "id=\"mode-shuffle\"") && contains(form, "id=\"mode-seq\"") && contains(form, "id=\"nowplaying\""));
     CHECK(contains(form, "id=\"file\"") && contains(form, "id=\"upload\""));  // what photosScript drives
     CHECK(contains(form, "'/photos.js'"));
     CHECK(contains(form, "href=\"/log.csv\""));
