@@ -80,7 +80,7 @@ function pack(levels, w, h, bits) {
 }
 // --- dither end ---
 
-let W = 0, H = 0, source = null, offsetX = 0, offsetY = 0, lastCover = 0, pending = false, generation = 0;
+let W = 0, H = 0, source = null, offsetX = 0, offsetY = 0, lastCover = 0, pending = false, generation = 0, mutating = false;
 let photoRect = null;  // where the photo landed in the frame, in whole pixels
 const thumbCache = new Map();  // slot -> Uint8Array (2bpp bytes), so reordering doesn't re-fetch every image
 const $ = id => document.getElementById(id);
@@ -118,7 +118,24 @@ async function postOrder(params) {
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
     body
   });
-  if (!r.ok) status('儲存順序失敗：' + await r.text());
+  return r.ok ? '' : '儲存順序失敗：' + await r.text();
+}
+
+// Serializes photo-list mutations and disables controls while a POST is in
+// flight, so rapid taps on a slow connection can't race.
+async function runMutation(fn) {
+  if (mutating) return;
+  mutating = true;
+  const btns = [...document.querySelectorAll('#thumbs button, #mode-shuffle, #mode-seq')];
+  for (const b of btns) b.disabled = true;
+  let err = '';
+  try {
+    err = (await fn()) || '';
+  } finally {
+    mutating = false;
+    await refresh();
+    if (err) status(err);
+  }
 }
 
 async function refresh() {
@@ -130,6 +147,8 @@ async function refresh() {
   const shown = active.length;
   $('mode-shuffle').classList.toggle('on', !info.sequential);
   $('mode-seq').classList.toggle('on', !!info.sequential);
+  $('mode-shuffle').disabled = false;
+  $('mode-seq').disabled = false;
   $('mode-help').textContent = info.sequential
     ? '依下方編號順序輪播；若有開啟內建浮世繪，會排在最後。可按「往前 / 往後」調整順序，或指定「從這張開始」。'
     : '每輪隨機播放不重複。可指定任一張「從這張開始」，或切到「依順序播放」照編號輪播。';
@@ -158,7 +177,7 @@ async function refresh() {
   if (info.next < 0 && info.sequential && shown > 0) {
     if (curIdx >= 0) {
       predictedNext = curIdx + 1 < shown ? active[curIdx + 1].slot : (info.builtIn ? -1 : active[0].slot);
-    } else {
+    } else if (!(info.builtIn && info.current >= info.max && info.current < info.max + builtInNames.length - 1)) {
       predictedNext = active[0].slot;
     }
   }
@@ -215,14 +234,13 @@ async function refresh() {
     const acts = document.createElement('div');
     acts.className = 'pacts';
     if (!other) {
-      const move = async delta => {
+      const move = delta => runMutation(() => {
         const slots = active.map(p => p.slot);
         const swap = pos + delta;
-        if (swap < 0 || swap >= slots.length) return;
+        if (swap < 0 || swap >= slots.length) return '';
         [slots[pos], slots[swap]] = [slots[swap], slots[pos]];
-        await postOrder({order: slots.join(',')});
-        refresh();
-      };
+        return postOrder({order: slots.join(',')});
+      });
       const prevBtn = document.createElement('button');
       prevBtn.type = 'button';
       prevBtn.className = 'btn';
@@ -242,10 +260,10 @@ async function refresh() {
       startBtn.className = isNext ? 'btn full' : 'btn pri full';
       startBtn.textContent = isNext ? '已設為下一張' : '從這張開始';
       startBtn.disabled = isNext;
-      startBtn.onclick = async () => {
-        await fetch(`/photos/${photo.slot}/next`, {method: 'POST'});
-        refresh();
-      };
+      startBtn.onclick = () => runMutation(async () => {
+        const r = await fetch(`/photos/${photo.slot}/next`, {method: 'POST'});
+        return r.ok ? '' : '設定下一張失敗：' + await r.text();
+      });
       acts.append(prevBtn, nextBtn, startBtn);
     }
 
@@ -253,11 +271,14 @@ async function refresh() {
     remove.type = 'button';
     remove.className = 'btn dan full';
     remove.textContent = '刪除';
-    remove.onclick = async () => {
+    remove.onclick = () => {
       if (!confirm('刪除這張照片？')) return;
-      await fetch(`/photos/${photo.slot}/delete`, {method: 'POST'});
-      thumbCache.delete(photo.slot);
-      refresh();
+      runMutation(async () => {
+        const r = await fetch(`/photos/${photo.slot}/delete`, {method: 'POST'});
+        if (!r.ok) return '刪除失敗：' + await r.text();
+        thumbCache.delete(photo.slot);
+        return '';
+      });
     };
     acts.append(remove);
 
@@ -278,8 +299,8 @@ async function refresh() {
   }
 }
 
-$('mode-shuffle').onclick = async () => { await postOrder({mode: 'shuffle'}); refresh(); };
-$('mode-seq').onclick = async () => { await postOrder({mode: 'sequential'}); refresh(); };
+$('mode-shuffle').onclick = () => runMutation(() => postOrder({mode: 'shuffle'}));
+$('mode-seq').onclick = () => runMutation(() => postOrder({mode: 'sequential'}));
 
 function inPhoto(i) {
   const x = i % W, y = Math.floor(i / W);
